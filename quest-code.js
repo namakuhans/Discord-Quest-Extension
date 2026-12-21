@@ -88,9 +88,7 @@
         completed: state.completed
       })));
 
-      for (const state of questStates) {
-        if (state.completed) continue;
-
+      await Promise.allSettled(questStates.map(async (state) => {
         while (!state.completed) {
           const isVideo = state.taskType.startsWith("WATCH_VIDEO");
 
@@ -102,7 +100,7 @@
             if (!state.completed) await new Promise(r => setTimeout(r, 20000 + (Math.random() * 2000)));
           }
         }
-      }
+      }));
     } catch (error) {}
   }
 
