@@ -29,14 +29,14 @@ Original Source from [**aamiaa**](https://gist.github.com/aamiaa/204cd9d42013ded
 
 ## What it does
 
-This extension hooks into Discord's quest system and automatically completes the requirements for all active quests sequentially. It works with:
+This extension hooks into Discord's quest system and automatically completes the requirements for all active quests concurrently (all at once, instead of one by one). It works with:
 
 - Video watching quests (WATCH_VIDEO, WATCH_VIDEO_ON_MOBILE)
 - Desktop game playing (PLAY_ON_DESKTOP) 
 - Desktop streaming (STREAM_ON_DESKTOP)
 - Activity playing (PLAY_ACTIVITY)
 
-The extension spoofs your user-agent to make Discord think you're using the desktop app, which is required for some quest types to work properly. Supports sequential quest execution to ensure stability and proper completion.
+The extension spoofs your user-agent to make Discord think you're using the desktop app, which is required for some quest types to work properly. Unlike the original version, all active quests automatically run concurrently at the same time instead of 1 by 1.
 
 ## Installation
 
