@@ -7,7 +7,7 @@
 
 <img align="right" src="./assets/icon.png" width=200 alt="Discord Auto Quest Extension logo">
 
-Extension that automatically completes Discord quests. No more manually watching videos or playing games - just click a button and let it run quests one by one automatically and work for all device.
+Extension that automatically completes Discord quests. No more manually watching videos or playing games - just click a button and let it run all active quests concurrently and work for all devices.
 
 Original Source from [**aamiaa**](https://gist.github.com/aamiaa/204cd9d42013ded9faf646fae7f89fbb)  🌸
 
@@ -52,9 +52,9 @@ The extension spoofs your user-agent to make Discord think you're using the desk
 2. Accept quests if you haven't already
 3. Look for the "Running Quests" button in the bottom right corner with a Symbol icon
 4. Click it and check the browser console (F12) for progress updates
-5. Expand the panel to see quest details (shows Discord ID and credits)
+5. The quest progress panel is always visible above the button to show live quest progress
 
-The extension will automatically detect all your active quests and start completing them one by one. Progress is logged to the console so you can see what's happening for each quest.
+The extension will automatically detect all your active quests and start completing them concurrently (all at once). Progress is logged to the console and shown in the panel so you can see what's happening for each quest.
 
 ## Requirements
 
@@ -68,7 +68,7 @@ The extension uses advanced techniques:
 
 - **User-Agent override**: Modifies HTTP headers and navigator properties to mimic Discord desktop
 - **Webpack module injection**: Hooks into Discord's internal stores (QuestsStore, RunningGameStore, etc.)
-- **Multi-quest concurrency**: Runs all eligible quests in parallel using Promise.all
+- **Multi-quest concurrency**: Runs all eligible quests in parallel using Promise.allSettled
 - **API spoofing**: Intercepts quest progress updates and sends fake data
 - **Smart detection**: Filters quests by expiration and completion status
 
@@ -98,7 +98,7 @@ Built with Manifest V3. Uses:
 - Content scripts for quest page interaction
 - Background service worker for script injection
 - Webpack module interception for Discord internals
-- Concurrent execution with async/await and Promise.all
+- Concurrent execution with async/await and Promise.allSettled
 ## Mobile Version Supported (Android)
 
 1. Download this Extension
