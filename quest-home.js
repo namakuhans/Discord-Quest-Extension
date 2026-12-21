@@ -170,13 +170,13 @@
     panel.appendChild(questListContainer);
 
     const title = document.createElement('h3');
-    title.textContent = 'Remake by iHannsy';
+    title.innerHTML = 'Remake by <a href="https://github.com/namakuhans/Discord-Quest-Extension" target="_blank" style="color: #fff; font-weight: bold; text-decoration: none;">iHannsy</a>';
     title.style.cssText = 'margin: 0 0 6px 0; font-size: 16px; font-weight: bold; border-top: 1px solid #333; padding-top: 12px;';
     panel.appendChild(title);
 
     const credit = document.createElement('p');
     credit.style.cssText = 'margin: 0; font-size: 14px; color: #ccc;';
-    credit.innerHTML = 'Credits by <a href="https://github.com/nvckai/Discord-Web-Auto-Quest-Extension" target="_blank" style="color: #fff; font-weight: bold; text-decoration: none;">6Together9</a>';
+    credit.innerHTML = 'Credits by <a href="https://github.com/namakuhans/Discord-Quest-Extension" target="_blank" style="color: #fff; font-weight: bold; text-decoration: none;">6Together9</a>';
     panel.appendChild(credit);
 
     document.body.appendChild(panel);
