@@ -89,7 +89,7 @@
       })));
 
       await Promise.allSettled(questStates.map(async (state) => {
-        while (!state.completed) {
+        while (!state.completed && !state.failed) {
           const isVideo = state.taskType.startsWith("WATCH_VIDEO");
 
           if (isVideo) {
@@ -97,22 +97,31 @@
             if (!state.completed) await new Promise(r => setTimeout(r, 1000 + (Math.random() * 500)));
           } else {
             await processHeartbeatStep(state, stores);
-            if (!state.completed) await new Promise(r => setTimeout(r, 20000 + (Math.random() * 2000)));
+            if (!state.completed && !state.failed) await new Promise(r => setTimeout(r, 20000 + (Math.random() * 2000)));
           }
         }
       }));
     } catch (error) {}
   }
 
-  function getActiveQuests(QuestsStore) {
-    const supportedTasks = ["WATCH_VIDEO", "PLAY_ON_DESKTOP", "STREAM_ON_DESKTOP", "PLAY_ACTIVITY", "WATCH_VIDEO_ON_MOBILE"];
+  const SUPPORTED_TASKS = [
+    "WATCH_VIDEO",
+    "WATCH_VIDEO_ON_MOBILE",
+    "PLAY_ON_DESKTOP",
+    "PLAY_ON_DESKTOP_V2",
+    "STREAM_ON_DESKTOP",
+    "PLAY_ACTIVITY",
+    "PLAY_ON_XBOX",
+    "PLAY_ON_PLAYSTATION"
+  ];
 
+  function getActiveQuests(QuestsStore) {
     return [...QuestsStore.quests.values()].filter(quest => {
       const isExpired = new Date(quest.config.expiresAt).getTime() <= Date.now();
       const isCompleted = !!quest.userStatus?.completedAt;
       const isEnrolled = !!quest.userStatus?.enrolledAt;
       const taskConfig = quest.config.taskConfig ?? quest.config.taskConfigV2;
-      const hasSupportedTask = supportedTasks.some(type => taskConfig.tasks[type] !== null);
+      const hasSupportedTask = SUPPORTED_TASKS.some(type => taskConfig?.tasks?.[type] != null);
       
       return isEnrolled && !isCompleted && !isExpired && hasSupportedTask;
     });
@@ -120,8 +129,7 @@
 
   function initializeQuestState(quest) {
     const taskConfig = quest.config.taskConfig ?? quest.config.taskConfigV2;
-    const supportedTasks = ["WATCH_VIDEO", "PLAY_ON_DESKTOP", "STREAM_ON_DESKTOP", "PLAY_ACTIVITY", "WATCH_VIDEO_ON_MOBILE"];
-    const taskType = supportedTasks.find(type => taskConfig.tasks[type] != null);
+    const taskType = SUPPORTED_TASKS.find(type => taskConfig?.tasks?.[type] != null);
     
     const taskData = taskConfig.tasks[taskType];
     const secondsNeeded = taskData?.target ?? 0;
@@ -133,6 +141,8 @@
       secondsNeeded,
       currentProgress,
       completed: currentProgress >= secondsNeeded,
+      failed: false,
+      failures: 0,
       enrolledAt: new Date(quest.userStatus.enrolledAt).getTime(),
       questName: quest.config.messages.questName
     };
@@ -196,6 +206,7 @@
       });
 
       const serverProgress = response.body?.progress?.[taskType]?.value ?? 0;
+      state.failures = 0;
       state.currentProgress = serverProgress;
       notifyUI(quest, Math.floor(state.currentProgress), secondsNeeded, state.currentProgress >= secondsNeeded);
 
@@ -207,7 +218,10 @@
         state.completed = true;
         notifyUI(quest, secondsNeeded, secondsNeeded, true);
       }
-    } catch (error) {}
+    } catch (error) {
+      state.failures = (state.failures || 0) + 1;
+      if (state.failures >= 3) state.failed = true;
+    }
   }
 
   waitForWebpack(runQuestCode);
