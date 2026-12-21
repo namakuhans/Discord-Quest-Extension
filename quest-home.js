@@ -170,8 +170,8 @@
     panel.appendChild(questListContainer);
 
     const title = document.createElement('h3');
-    title.textContent = 'Discord ID | Auto Quest';
-    title.style.cssText = 'margin: 0 0 12px 0; font-size: 16px; font-weight: bold; border-top: 1px solid #333; padding-top: 12px;';
+    title.textContent = 'Remake by iHannsy';
+    title.style.cssText = 'margin: 0 0 6px 0; font-size: 16px; font-weight: bold; border-top: 1px solid #333; padding-top: 12px;';
     panel.appendChild(title);
 
     const credit = document.createElement('p');
