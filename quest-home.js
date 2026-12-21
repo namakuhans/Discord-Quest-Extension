@@ -1,8 +1,6 @@
 (function() {
   'use strict';
 
-  let isPanelExpanded = false;
-  let expandButtonReference;
   const questStateCache = new Map();
 
   const STYLES = {
@@ -34,18 +32,6 @@
     text: `
       flex: 1;
       text-align: center;
-    `,
-    expandButton: `
-      background: rgba(218, 218, 218, 0.1);
-      border: 1px solid #eeededff;
-      border-radius: 4px;
-      color: black;
-      cursor: pointer;
-      font-size: 12px;
-      padding: 2px 7px;
-      margin-left: 4px;
-      transition: transform 0.3s ease;
-      transform: rotate(0deg);
     `,
     panel: `
       position: fixed;
@@ -110,19 +96,6 @@
     textLabel.style.cssText = STYLES.text;
     button.appendChild(textLabel);
 
-    const expandButton = document.createElement('button');
-    const arrowIcon = document.createElement('img');
-    arrowIcon.src = 'https://pic.onlinewebfonts.com/thumbnails/icons_378683.svg';
-    arrowIcon.style.cssText = 'width: 10px; height: 10px; display: block; pointer-events: none;';
-    expandButton.appendChild(arrowIcon);
-    expandButton.style.cssText = STYLES.expandButton + ' padding: 4px; display: flex; align-items: center; justify-content: center;';
-    expandButton.addEventListener('click', (e) => {
-      e.stopPropagation();
-      togglePanel();
-    });
-    button.appendChild(expandButton);
-    expandButtonReference = expandButton;
-
     button.addEventListener('mouseenter', () => {
       button.style.transform = 'translateY(-2px)';
       button.style.boxShadow = '0 6px 16px rgba(0,0,0,0.2)';
@@ -133,17 +106,14 @@
       button.style.boxShadow = '0 4px 12px rgba(0,0,0,0.1)';
     });
 
-    button.addEventListener('click', () => handleButtonClick(button, textLabel, icon, expandButton));
+    button.addEventListener('click', () => handleButtonClick(button, textLabel, icon));
 
     document.body.appendChild(button);
-
-    if (isPanelExpanded) {
-      createExpandedPanel();
-    }
+    createExpandedPanel();
   }
 
-  function handleButtonClick(button, textLabel, icon, expandButton) {
-    const elements = { button, textLabel, icon, expandButton };
+  function handleButtonClick(button, textLabel, icon) {
+    const elements = { button, textLabel, icon };
 
     if (typeof chrome === 'undefined' || !chrome.runtime) {
       updateButtonState(elements, { message: 'Extension Error', bgColor: '#ff4444', textColor: 'white', invertIcons: true });
@@ -163,7 +133,7 @@
   }
 
   function updateButtonState(elements, state) {
-    const { button, textLabel, icon, expandButton } = elements;
+    const { button, textLabel, icon } = elements;
     const { message, bgColor, textColor, invertIcons } = state;
 
     textLabel.textContent = message;
@@ -172,7 +142,6 @@
     
     if (invertIcons) {
       icon.style.filter = 'brightness(0) invert(1)';
-      expandButton.style.filter = 'brightness(0) invert(1)';
     }
 
     setTimeout(() => {
@@ -180,7 +149,6 @@
       button.style.background = 'white';
       button.style.color = 'black';
       icon.style.filter = '';
-      expandButton.style.filter = '';
     }, 2000);
   }
 
@@ -260,20 +228,6 @@
     
     const existingPanel = document.getElementById('DiscordQuestPanel');
     if (existingPanel) {existingPanel.remove();}
-  }
-
-  function togglePanel() {
-    isPanelExpanded = !isPanelExpanded;
-    if (expandButtonReference) {
-      expandButtonReference.style.transform = isPanelExpanded ? 'rotate(180deg)' : 'rotate(0deg)';
-    }
-    
-    if (isPanelExpanded) {
-      createExpandedPanel();
-    } else {
-      const panel = document.getElementById('DiscordQuestPanel');
-      if (panel) {panel.remove();}
-    }
   }
 
   function init() {
