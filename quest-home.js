@@ -200,6 +200,11 @@
     }
   });
 
+  function formatRemaining(seconds) {
+    const rem = Math.max(0, Math.ceil(seconds));
+    return rem >= 60 ? `${Math.floor(rem / 60)}m ${rem % 60}s` : `${rem}s`;
+  }
+
   function updateQuestItemUI(container, quest) {
     let item = document.getElementById(`quest-item-${quest.id}`);
     
@@ -216,7 +221,8 @@
 
     const progressSpan = item.querySelector(`#quest-progress-${quest.id}`);
     if (progressSpan) {
-      progressSpan.textContent = quest.completed ? 'DONE' : `${quest.progress}/${quest.target}`;
+      const remaining = (quest.target || 0) - (quest.progress || 0);
+      progressSpan.textContent = quest.completed ? 'DONE' : formatRemaining(remaining);
       progressSpan.style.color = quest.completed ? '#43b581' : '#aaa';
       item.style.opacity = quest.completed ? '0.5' : '1';
     }
