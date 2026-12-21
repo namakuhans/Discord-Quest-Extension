@@ -1,3 +1,6 @@
+> [!NOTE]
+> This project is a modified version of the original repository [nvckai/Discord-Web-Auto-Quest-Extension](https://github.com/nvckai/Discord-Web-Auto-Quest-Extension), updated to run all active quests concurrently instead of one by one.
+
 <img width=100% src="./assets/banner.png" alt="header"/> 
 
 # Discord Web Auto Quest Extension
