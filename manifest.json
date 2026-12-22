@@ -14,7 +14,8 @@
     "activeTab"
   ],
   "host_permissions": [
-    "https://*.discord.com/*"
+    "https://*.discord.com/*",
+    "https://*.discordsays.com/*"
   ],
   "background": {
     "service_worker": "background.js"

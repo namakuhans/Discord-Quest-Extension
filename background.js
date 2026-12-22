@@ -32,5 +32,47 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ success: false, error: 'No tab ID found' });
       return false;
     }
+  } else if (request.action === 'discordSaysFetch') {
+    handleDiscordSaysFetch(request).then(sendResponse).catch((error) => {
+      sendResponse({ ok: false, status: 0, error: error?.message || String(error) });
+    });
+    return true;
   }
 });
+
+async function handleDiscordSaysFetch({ url, body, headers, applicationId, activityReferrer }) {
+  const ruleId = 999;
+  const requestHeaders = [];
+  if (applicationId) {
+    requestHeaders.push({ header: 'Origin', operation: 'set', value: `https://${applicationId}.discordsays.com` });
+  }
+  if (activityReferrer) {
+    requestHeaders.push({ header: 'Referer', operation: 'set', value: activityReferrer });
+  }
+
+  try {
+    if (requestHeaders.length > 0 && chrome.declarativeNetRequest?.updateSessionRules) {
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [ruleId],
+        addRules: [{
+          id: ruleId,
+          priority: 2,
+          action: { type: 'modifyHeaders', requestHeaders },
+          condition: { urlFilter: `||${applicationId}.discordsays.com/`, resourceTypes: ['xmlhttprequest', 'other'] }
+        }]
+      }).catch(() => {});
+    }
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body)
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  } finally {
+    if (requestHeaders.length > 0 && chrome.declarativeNetRequest?.updateSessionRules) {
+      await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] }).catch(() => {});
+    }
+  }
+}

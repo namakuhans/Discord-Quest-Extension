@@ -197,6 +197,16 @@
     } else if (data.type === 'QUEST_UPDATE') {
       questStateCache.set(data.data.id, data.data);
       if (listContainer) { updateQuestItemUI(listContainer, data.data); }
+    } else if (data.type === 'DISCORD_SAYS_FETCH') {
+      chrome.runtime.sendMessage({ action: 'discordSaysFetch', ...data.data }, (response) => {
+        const error = chrome.runtime.lastError?.message;
+        window.postMessage({
+          prefix: 'DISCORD_QUEST_COMPLETER',
+          type: 'DISCORD_SAYS_RESPONSE',
+          requestId: data.requestId,
+          data: response || { ok: false, status: 0, error: error || 'Extension error' }
+        }, '*');
+      });
     }
   });
 

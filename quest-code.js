@@ -89,6 +89,11 @@
       })));
 
       await Promise.allSettled(questStates.map(async (state) => {
+        if (state.taskType === "ACHIEVEMENT_IN_ACTIVITY") {
+          await processAchievementActivityQuest(state, stores);
+          return;
+        }
+
         while (!state.completed && !state.failed) {
           const isVideo = state.taskType.startsWith("WATCH_VIDEO");
 
@@ -112,7 +117,8 @@
     "STREAM_ON_DESKTOP",
     "PLAY_ACTIVITY",
     "PLAY_ON_XBOX",
-    "PLAY_ON_PLAYSTATION"
+    "PLAY_ON_PLAYSTATION",
+    "ACHIEVEMENT_IN_ACTIVITY"
   ];
 
   function getActiveQuests(QuestsStore) {
@@ -222,6 +228,221 @@
       state.failures = (state.failures || 0) + 1;
       if (state.failures >= 3) state.failed = true;
     }
+  }
+
+  function resolveActivityAppIds(quest, taskType) {
+    const ids = [];
+    const pushId = (id) => {
+      if (id && typeof id === 'string' && !ids.includes(id)) ids.push(id);
+    };
+    const taskConfig = quest.config.taskConfig ?? quest.config.taskConfigV2;
+    const tasks = taskConfig?.tasks || {};
+
+    if (taskType && Array.isArray(tasks[taskType]?.applications)) {
+      tasks[taskType].applications.forEach(app => pushId(app?.id));
+    }
+    Object.values(tasks).forEach(t => {
+      if (Array.isArray(t?.applications)) t.applications.forEach(app => pushId(app?.id));
+    });
+    pushId(taskConfig?.developerApplicationId ?? taskConfig?.developer_application_id);
+    pushId(quest.config?.application?.id);
+    return ids;
+  }
+
+  function discordSaysFetch(payload) {
+    return new Promise((resolve) => {
+      const requestId = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      const timer = setTimeout(() => {
+        window.removeEventListener('message', onMessage);
+        resolve({ ok: false, status: 0, error: 'Bridge timeout' });
+      }, 15000);
+
+      function onMessage({ source, data }) {
+        if (source !== window || data?.prefix !== 'DISCORD_QUEST_COMPLETER' || data?.type !== 'DISCORD_SAYS_RESPONSE' || data?.requestId !== requestId) return;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        resolve(data.data);
+      }
+
+      window.addEventListener('message', onMessage);
+      window.postMessage({ prefix: 'DISCORD_QUEST_COMPLETER', type: 'DISCORD_SAYS_FETCH', requestId, data: payload }, '*');
+    });
+  }
+
+  async function authorizeActivityOAuth(api, applicationId) {
+    const attempts = [
+      { scope: 'identify applications.commands applications.entitlements', integration_type: 1 },
+      { scope: 'identify applications.commands', integration_type: 1 },
+      { scope: 'identify applications.commands', integration_type: 0 },
+      { scope: 'identify', integration_type: 0 }
+    ];
+    for (const attempt of attempts) {
+      try {
+        const query = new URLSearchParams({ response_type: 'code', client_id: applicationId, scope: attempt.scope, state: '' });
+        const res = await api.post({
+          url: `/oauth2/authorize?${query.toString()}`,
+          body: {
+            permissions: '0',
+            authorize: true,
+            integration_type: attempt.integration_type,
+            location_context: { guild_id: '10000', channel_id: '10000', channel_type: 10000 }
+          }
+        });
+        const location = res?.body?.location;
+        if (location) {
+          const code = new URL(location).searchParams.get('code');
+          if (code) return code;
+        }
+      } catch (e) {}
+    }
+    return null;
+  }
+
+  async function getActivityReferrer(api, applicationId) {
+    const referrer = new URL(`https://${applicationId}.discordsays.com/`);
+    referrer.searchParams.set('instance_id', 'example-cl-instance');
+    referrer.searchParams.set('platform', 'desktop');
+    try {
+      const res = await api.post({ url: `/applications/${applicationId}/proxy-tickets`, body: {} });
+      if (res?.body?.ticket) referrer.searchParams.set('discord_proxy_ticket', res.body.ticket);
+    } catch (err) {
+      if ((err?.body?.code ?? err?.code) === 50165) throw err;
+    }
+    return referrer.toString();
+  }
+
+  async function processAchievementActivityQuest(state, stores) {
+    const { api, ChannelStore, GuildChannelStore, QuestsStore } = stores;
+    const { quest, taskType, secondsNeeded } = state;
+    const candidateIds = resolveActivityAppIds(quest, taskType);
+    const primaryAppId = candidateIds[0] || '';
+
+    let channelId = ChannelStore?.getSortedPrivateChannels()[0]?.id;
+    if (!channelId && GuildChannelStore) {
+      const voice = Object.values(GuildChannelStore.getAllGuilds()).find(g => g?.VOCAL?.length > 0);
+      if (voice) channelId = voice.VOCAL[0].channel.id;
+    }
+    const streamKey = channelId ? `call:${channelId}:1` : `call:${quest.id}:1`;
+
+    // 1. Try heartbeat first
+    if (primaryAppId) {
+      let failCount = 0;
+      while (state.currentProgress < secondsNeeded && !state.completed) {
+        try {
+          const res = await api.post({
+            url: `/quests/${quest.id}/heartbeat`,
+            body: { stream_key: streamKey, application_id: String(primaryAppId), terminal: false }
+          });
+          const next = res?.body?.progress?.[taskType]?.value ?? res?.body?.progress?.ACHIEVEMENT_IN_ACTIVITY?.value;
+          if (typeof next !== 'number' || next <= state.currentProgress) break;
+
+          state.currentProgress = next;
+          failCount = 0;
+          notifyUI(quest, Math.floor(state.currentProgress), secondsNeeded, state.currentProgress >= secondsNeeded);
+
+          if (state.currentProgress >= secondsNeeded) {
+            await api.post({
+              url: `/quests/${quest.id}/heartbeat`,
+              body: { stream_key: streamKey, application_id: String(primaryAppId), terminal: true }
+            }).catch(() => {});
+            state.completed = true;
+            notifyUI(quest, secondsNeeded, secondsNeeded, true);
+            return;
+          }
+          await new Promise(r => setTimeout(r, 19000 + Math.random() * 3000));
+        } catch (err) {
+          failCount++;
+          const status = err?.status ?? err?.statusCode;
+          if ([400, 401, 403, 404, 409, 410].includes(status) || failCount >= 3) break;
+          await new Promise(r => setTimeout(r, 19000 + Math.random() * 3000));
+        }
+      }
+    }
+
+    // 2. Fallback: OAuth2 + Discord Says bypass
+    for (const applicationId of candidateIds) {
+      if (!/^\d+$/.test(applicationId)) continue;
+
+      let preGrantIds;
+      try {
+        const tokensRes = await api.get({ url: '/oauth2/tokens' });
+        const existing = Array.isArray(tokensRes?.body) ? tokensRes.body : [];
+        preGrantIds = new Set(existing.filter(t => t?.application?.id === applicationId).map(t => t.id));
+      } catch (e) {
+        continue;
+      }
+
+      let authorizationStarted = false;
+      try {
+        const authCode = await authorizeActivityOAuth(api, applicationId);
+        authorizationStarted = true;
+        if (!authCode) continue;
+
+        const activityReferrer = await getActivityReferrer(api, applicationId);
+        const makeHeaders = (token) => ({
+          'Content-Type': 'application/json',
+          'X-Auth-Token': token,
+          'X-Discord-Quest-ID': quest.id
+        });
+
+        let token = '';
+        for (const endpoint of [`https://${applicationId}.discordsays.com/.proxy/acf/authorize`, `https://${applicationId}.discordsays.com/.proxy/api/authorize`]) {
+          const authRes = await discordSaysFetch({
+            url: endpoint,
+            body: { code: authCode },
+            headers: makeHeaders(''),
+            applicationId,
+            activityReferrer
+          });
+          if (authRes?.ok && (authRes.data?.token || authRes.data?.access_token)) {
+            token = authRes.data.token || authRes.data.access_token;
+            break;
+          }
+        }
+
+        if (token) {
+          for (const endpoint of [`https://${applicationId}.discordsays.com/.proxy/acf/quest/progress`, `https://${applicationId}.discordsays.com/.proxy/api/quest/progress`]) {
+            const progRes = await discordSaysFetch({
+              url: endpoint,
+              body: { quest_id: quest.id, progress: Math.max(1, secondsNeeded) },
+              headers: makeHeaders(token),
+              applicationId,
+              activityReferrer
+            });
+            if (progRes?.ok) break;
+          }
+        }
+
+        const meRes = await api.get({ url: '/quests/@me' }).catch(() => null);
+        const serverQuest = (meRes?.body?.quests ?? []).find(q => q.id === quest.id);
+        const storeQuest = QuestsStore.getQuest?.(quest.id);
+        if (serverQuest?.user_status?.completed_at || storeQuest?.userStatus?.completedAt) {
+          state.currentProgress = secondsNeeded;
+          state.completed = true;
+          notifyUI(quest, secondsNeeded, secondsNeeded, true);
+          return;
+        }
+      } catch (err) {
+        if ((err?.body?.code ?? err?.code) === 50165) {
+          state.failed = true;
+          return;
+        }
+      } finally {
+        if (preGrantIds && authorizationStarted) {
+          try {
+            const afterRes = await api.get({ url: '/oauth2/tokens' });
+            const after = Array.isArray(afterRes?.body) ? afterRes.body : [];
+            for (const tokenInfo of after) {
+              if (tokenInfo?.application?.id === applicationId && !preGrantIds.has(tokenInfo.id) && tokenInfo?.id) {
+                await api.delete({ url: `/oauth2/tokens/${tokenInfo.id}` }).catch(() => {});
+              }
+            }
+          } catch (e) {}
+        }
+      }
+    }
+
+    state.failed = true;
   }
 
   waitForWebpack(runQuestCode);
