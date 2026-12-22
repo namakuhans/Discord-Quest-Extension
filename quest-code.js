@@ -237,9 +237,11 @@
     }
 
     const streamKey = channelId ? `call:${channelId}:1` : `call:${quest.id}:1`;
-    const body = { stream_key: streamKey, terminal: false };
     const appId = resolveActivityAppIds(quest, taskType)[0];
-    if (appId) body.application_id = String(appId);
+    const isDesktopPlay = taskType === 'PLAY_ON_DESKTOP' || taskType === 'PLAY_ON_DESKTOP_V2';
+    const body = isDesktopPlay && appId
+      ? { application_id: String(appId), terminal: false }
+      : { stream_key: streamKey, ...(appId ? { application_id: String(appId) } : {}), terminal: false };
 
     try {
       const response = await api.post({
@@ -262,6 +264,7 @@
       }
     } catch (error) {
       state.failures = (state.failures || 0) + 1;
+      console.warn(`Discord Auto Quest: Heartbeat failed for "${state.questName}" (${taskType}, attempt ${state.failures}):`, error?.status || error?.message || error);
       if (state.failures >= 3) state.failed = true;
     }
   }
@@ -312,6 +315,7 @@
       { scope: 'identify applications.commands', integration_type: 0 },
       { scope: 'identify', integration_type: 0 }
     ];
+    let lastErr = '';
     for (const attempt of attempts) {
       try {
         const query = new URLSearchParams({ response_type: 'code', client_id: applicationId, scope: attempt.scope, state: '' });
@@ -327,11 +331,15 @@
         const location = res?.body?.location;
         if (location) {
           const code = new URL(location).searchParams.get('code');
-          if (code) return code;
+          if (code) return { code, error: '' };
         }
-      } catch (e) {}
+        lastErr = 'no location/code in response';
+      } catch (e) {
+        if ((e?.body?.code ?? e?.code) === 50165) throw e;
+        lastErr = `HTTP ${e?.status ?? e?.statusCode ?? 0}: ${e?.body?.message ?? e?.message ?? 'unknown'}`;
+      }
     }
-    return null;
+    return { code: null, error: lastErr };
   }
 
   async function getActivityReferrer(api, applicationId) {
@@ -414,10 +422,10 @@
 
       let authorizationStarted = false;
       try {
-        const authCode = await authorizeActivityOAuth(api, applicationId);
+        const { code: authCode, error: oauthErr } = await authorizeActivityOAuth(api, applicationId);
         authorizationStarted = true;
         if (!authCode) {
-          lastError = `OAuth2 authorize failed for ${applicationId}`;
+          lastError = `OAuth2 authorize failed for ${applicationId} (${oauthErr || 'no code'})`;
           continue;
         }
 
