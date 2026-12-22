@@ -78,6 +78,9 @@
         return;
       }
 
+      console.info(`Discord Auto Quest: Found ${activeQuests.length} uncompleted quest(s).`);
+      await Promise.allSettled(activeQuests.map(quest => ensureEnrolled(quest, stores.api)));
+
       const questStates = activeQuests.map(quest => initializeQuestState(quest));
 
       sendUpdate('QUEST_LIST', questStates.map(state => ({
@@ -89,13 +92,13 @@
       })));
 
       await Promise.allSettled(questStates.map(async (state) => {
-        if (state.taskType === "ACHIEVEMENT_IN_ACTIVITY") {
+        if (state.taskType === "ACHIEVEMENT_IN_ACTIVITY" || state.taskType.includes("ACHIEVEMENT")) {
           await processAchievementActivityQuest(state, stores);
           return;
         }
 
         while (!state.completed && !state.failed) {
-          const isVideo = state.taskType.startsWith("WATCH_VIDEO");
+          const isVideo = state.taskType.includes("VIDEO");
 
           if (isVideo) {
             await processVideoStep(state, stores.api);
@@ -104,6 +107,11 @@
             await processHeartbeatStep(state, stores);
             if (!state.completed && !state.failed) await new Promise(r => setTimeout(r, 20000 + (Math.random() * 2000)));
           }
+        }
+
+        if (state.failed && !state.completed && resolveActivityAppIds(state.quest, state.taskType).length > 0) {
+          state.failed = false;
+          await processAchievementActivityQuest(state, stores);
         }
       }));
     } catch (error) {
@@ -127,20 +135,43 @@
     return [...QuestsStore.quests.values()].filter(quest => {
       const isExpired = new Date(quest.config.expiresAt).getTime() <= Date.now();
       const isCompleted = !!quest.userStatus?.completedAt;
-      const isEnrolled = !!quest.userStatus?.enrolledAt;
       const taskConfig = quest.config.taskConfig ?? quest.config.taskConfigV2;
-      const hasSupportedTask = SUPPORTED_TASKS.some(type => taskConfig?.tasks?.[type] != null);
+      const hasAnyTask = Object.keys(taskConfig?.tasks ?? {}).length > 0;
       
-      return isEnrolled && !isCompleted && !isExpired && hasSupportedTask;
+      return !isCompleted && !isExpired && hasAnyTask;
     });
+  }
+
+  async function ensureEnrolled(quest, api) {
+    if (quest.userStatus?.enrolledAt) return;
+    for (const location of [11, 12]) {
+      try {
+        await api.post({
+          url: `/quests/${quest.id}/enroll`,
+          body: {
+            location,
+            is_targeted: false,
+            metadata_raw: null,
+            metadata_sealed: null,
+            traffic_metadata_raw: quest.trafficMetadataRaw ?? null,
+            traffic_metadata_sealed: quest.trafficMetadataSealed ?? null
+          }
+        });
+        console.info(`Discord Auto Quest: Auto-enrolled "${quest.config.messages.questName}".`);
+        return;
+      } catch (err) {
+        if ([400, 401, 403, 404, 409, 410].includes(err?.status ?? err?.statusCode)) break;
+      }
+    }
   }
 
   function initializeQuestState(quest) {
     const taskConfig = quest.config.taskConfig ?? quest.config.taskConfigV2;
-    const taskType = SUPPORTED_TASKS.find(type => taskConfig?.tasks?.[type] != null);
+    const tasks = taskConfig?.tasks ?? {};
+    const taskType = SUPPORTED_TASKS.find(type => tasks[type] != null) || Object.keys(tasks)[0];
     
-    const taskData = taskConfig.tasks[taskType];
-    const secondsNeeded = taskData?.target ?? 0;
+    const taskData = tasks[taskType];
+    const secondsNeeded = taskData?.target ?? 1;
     const currentProgress = quest.userStatus?.progress?.[taskType]?.value ?? quest.userStatus?.streamProgressSeconds ?? 0;
 
     return {
@@ -151,7 +182,7 @@
       completed: currentProgress >= secondsNeeded,
       failed: false,
       failures: 0,
-      enrolledAt: new Date(quest.userStatus.enrolledAt).getTime(),
+      enrolledAt: quest.userStatus?.enrolledAt ? new Date(quest.userStatus.enrolledAt).getTime() : Date.now(),
       questName: quest.config.messages.questName
     };
   }
@@ -207,10 +238,8 @@
 
     const streamKey = channelId ? `call:${channelId}:1` : `call:${quest.id}:1`;
     const body = { stream_key: streamKey, terminal: false };
-    if (taskType === 'PLAY_ACTIVITY') {
-      const appId = resolveActivityAppIds(quest, taskType)[0];
-      if (appId) body.application_id = String(appId);
-    }
+    const appId = resolveActivityAppIds(quest, taskType)[0];
+    if (appId) body.application_id = String(appId);
 
     try {
       const response = await api.post({
