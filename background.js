@@ -41,8 +41,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 });
 
 async function handleDiscordSaysFetch({ url, body, headers, applicationId, activityReferrer }) {
-  const ruleId = 999;
-  const requestHeaders = [];
+  const ruleId = Math.floor(Math.random() * 900000) + 1000;
+  const requestHeaders = [
+    {
+      header: 'User-Agent',
+      operation: 'set',
+      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Discord/1.0.0 Chrome/120.0.0.0 Electron/28.0.0 Safari/537.36'
+    }
+  ];
   if (applicationId) {
     requestHeaders.push({ header: 'Origin', operation: 'set', value: `https://${applicationId}.discordsays.com` });
   }
@@ -51,14 +57,14 @@ async function handleDiscordSaysFetch({ url, body, headers, applicationId, activ
   }
 
   try {
-    if (requestHeaders.length > 0 && chrome.declarativeNetRequest?.updateSessionRules) {
+    if (applicationId && chrome.declarativeNetRequest?.updateSessionRules) {
       await chrome.declarativeNetRequest.updateSessionRules({
         removeRuleIds: [ruleId],
         addRules: [{
           id: ruleId,
           priority: 2,
           action: { type: 'modifyHeaders', requestHeaders },
-          condition: { urlFilter: `||${applicationId}.discordsays.com/`, resourceTypes: ['xmlhttprequest', 'other'] }
+          condition: { urlFilter: `||${applicationId}.discordsays.com/` }
         }]
       }).catch(() => {});
     }
@@ -71,7 +77,7 @@ async function handleDiscordSaysFetch({ url, body, headers, applicationId, activ
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, data };
   } finally {
-    if (requestHeaders.length > 0 && chrome.declarativeNetRequest?.updateSessionRules) {
+    if (applicationId && chrome.declarativeNetRequest?.updateSessionRules) {
       await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] }).catch(() => {});
     }
   }

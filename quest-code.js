@@ -106,7 +106,9 @@
           }
         }
       }));
-    } catch (error) {}
+    } catch (error) {
+      console.warn('Discord Auto Quest: Unexpected error:', error);
+    }
   }
 
   const SUPPORTED_TASKS = [
@@ -204,11 +206,16 @@
     }
 
     const streamKey = channelId ? `call:${channelId}:1` : `call:${quest.id}:1`;
+    const body = { stream_key: streamKey, terminal: false };
+    if (taskType === 'PLAY_ACTIVITY') {
+      const appId = resolveActivityAppIds(quest, taskType)[0];
+      if (appId) body.application_id = String(appId);
+    }
 
     try {
       const response = await api.post({
         url: `/quests/${quest.id}/heartbeat`,
-        body: { stream_key: streamKey, terminal: false }
+        body
       });
 
       const serverProgress = response.body?.progress?.[taskType]?.value ?? 0;
@@ -219,7 +226,7 @@
       if (state.currentProgress >= secondsNeeded) {
         await api.post({
           url: `/quests/${quest.id}/heartbeat`,
-          body: { stream_key: streamKey, terminal: true }
+          body: { ...body, terminal: true }
         });
         state.completed = true;
         notifyUI(quest, secondsNeeded, secondsNeeded, true);
@@ -313,9 +320,10 @@
 
   async function processAchievementActivityQuest(state, stores) {
     const { api, ChannelStore, GuildChannelStore, QuestsStore } = stores;
-    const { quest, taskType, secondsNeeded } = state;
+    const { quest, taskType, secondsNeeded, questName } = state;
     const candidateIds = resolveActivityAppIds(quest, taskType);
     const primaryAppId = candidateIds[0] || '';
+    console.info(`Discord Auto Quest: Starting Launch Quest "${questName}" (apps: ${candidateIds.join(', ') || 'none'})`);
 
     let channelId = ChannelStore?.getSortedPrivateChannels()[0]?.id;
     if (!channelId && GuildChannelStore) {
@@ -347,6 +355,7 @@
             }).catch(() => {});
             state.completed = true;
             notifyUI(quest, secondsNeeded, secondsNeeded, true);
+            console.info(`Discord Auto Quest: Launch Quest "${questName}" completed via heartbeat!`);
             return;
           }
           await new Promise(r => setTimeout(r, 19000 + Math.random() * 3000));
@@ -360,6 +369,7 @@
     }
 
     // 2. Fallback: OAuth2 + Discord Says bypass
+    let lastError = '';
     for (const applicationId of candidateIds) {
       if (!/^\d+$/.test(applicationId)) continue;
 
@@ -369,6 +379,7 @@
         const existing = Array.isArray(tokensRes?.body) ? tokensRes.body : [];
         preGrantIds = new Set(existing.filter(t => t?.application?.id === applicationId).map(t => t.id));
       } catch (e) {
+        lastError = 'Failed to list OAuth2 tokens';
         continue;
       }
 
@@ -376,7 +387,10 @@
       try {
         const authCode = await authorizeActivityOAuth(api, applicationId);
         authorizationStarted = true;
-        if (!authCode) continue;
+        if (!authCode) {
+          lastError = `OAuth2 authorize failed for ${applicationId}`;
+          continue;
+        }
 
         const activityReferrer = await getActivityReferrer(api, applicationId);
         const makeHeaders = (token) => ({
@@ -398,8 +412,10 @@
             token = authRes.data.token || authRes.data.access_token;
             break;
           }
+          lastError = `discordsays authorize HTTP ${authRes?.status || 0} (${authRes?.error || 'no token'})`;
         }
 
+        let progressSent = false;
         if (token) {
           for (const endpoint of [`https://${applicationId}.discordsays.com/.proxy/acf/quest/progress`, `https://${applicationId}.discordsays.com/.proxy/api/quest/progress`]) {
             const progRes = await discordSaysFetch({
@@ -409,24 +425,35 @@
               applicationId,
               activityReferrer
             });
-            if (progRes?.ok) break;
+            if (progRes?.ok) {
+              progressSent = true;
+              break;
+            }
+            lastError = `discordsays progress HTTP ${progRes?.status || 0} (${progRes?.error || 'failed'})`;
           }
         }
 
-        const meRes = await api.get({ url: '/quests/@me' }).catch(() => null);
-        const serverQuest = (meRes?.body?.quests ?? []).find(q => q.id === quest.id);
-        const storeQuest = QuestsStore.getQuest?.(quest.id);
-        if (serverQuest?.user_status?.completed_at || storeQuest?.userStatus?.completedAt) {
-          state.currentProgress = secondsNeeded;
-          state.completed = true;
-          notifyUI(quest, secondsNeeded, secondsNeeded, true);
-          return;
+        const checkAttempts = progressSent ? 3 : 1;
+        for (let i = 0; i < checkAttempts; i++) {
+          if (i > 0) await new Promise(r => setTimeout(r, 1500));
+          const meRes = await api.get({ url: '/quests/@me' }).catch(() => null);
+          const serverQuest = (meRes?.body?.quests ?? []).find(q => q.id === quest.id);
+          const storeQuest = QuestsStore.getQuest?.(quest.id);
+          if (serverQuest?.user_status?.completed_at || storeQuest?.userStatus?.completedAt) {
+            state.currentProgress = secondsNeeded;
+            state.completed = true;
+            notifyUI(quest, secondsNeeded, secondsNeeded, true);
+            console.info(`Discord Auto Quest: Launch Quest "${questName}" completed via Discord Says!`);
+            return;
+          }
         }
       } catch (err) {
         if ((err?.body?.code ?? err?.code) === 50165) {
+          console.warn(`Discord Auto Quest: Launch Quest "${questName}" blocked (code 50165: age-gated/delisted).`);
           state.failed = true;
           return;
         }
+        lastError = err?.message || String(err);
       } finally {
         if (preGrantIds && authorizationStarted) {
           try {
@@ -442,6 +469,7 @@
       }
     }
 
+    console.warn(`Discord Auto Quest: Launch Quest "${questName}" failed (${lastError || 'no successful path'}).`);
     state.failed = true;
   }
 
